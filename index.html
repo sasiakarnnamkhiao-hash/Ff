@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fixed Grid Skin Builder</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --miku-green: #39C5BB;
+            --glass: rgba(255, 255, 255, 0.1);
+            --bg-dark: #020617;
+        }
+
+        body {
+            font-family: 'Kanit', sans-serif;
+            background: var(--bg-dark);
+            color: white;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* เมนูควบคุม */
+        .controls {
+            position: sticky;
+            top: 20px;
+            z-index: 1000;
+            background: var(--glass);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 30px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+        }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        label { font-size: 0.75rem; color: var(--miku-green); font-weight: 600; }
+
+        input[type="number"] {
+            background: rgba(0,0,0,0.5);
+            border: 1px solid var(--miku-green);
+            color: white;
+            padding: 10px;
+            border-radius: 10px;
+            width: 90px;
+            outline: none;
+        }
+
+        .btn {
+            cursor: pointer;
+            border: none;
+            border-radius: 12px;
+            padding: 12px 24px;
+            font-weight: 600;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .btn-upload { background: var(--miku-green); color: #000; }
+        .btn-export { background: #ffffff; color: #000; }
+        .btn:hover { transform: scale(1.05); filter: brightness(1.1); box-shadow: 0 0 20px rgba(57, 197, 187, 0.4); }
+
+        /* พื้นที่จัดเรียง Grid */
+        #collage-outer-container {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            padding-bottom: 100px;
+        }
+
+        #collage-container {
+            display: grid;
+            gap: 0; /* ชิดกันเป๊ะ */
+            background: #000;
+            width: 100%; /* ขยายเต็มพื้นที่ */
+            max-width: 1400px; /* คุมความกว้างหน้าเว็บ */
+            min-height: 300px;
+            border: 1px solid #333;
+        }
+
+        .skin-item {
+            position: relative;
+            background: #000;
+            /* บังคับสัดส่วน Grid เป็นแนวตั้ง 3:4 (ยอดนิยมสำหรับสกินเกม) หรือปรับเป็น 1:1 */
+            aspect-ratio: 3 / 4; 
+            border: 0.1px solid rgba(255,255,255,0.05); /* เส้นบางๆ กันรูปกลืนกันเกินไปขณะจัด */
+            cursor: move;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .skin-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* รูปไม่เบี้ยว และเห็นครบทุกส่วน */
+            pointer-events: none;
+        }
+
+        /* ปุ่มลบสกิน */
+        .remove-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: rgba(244, 63, 94, 0.8);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            width: 24px;
+            height: 24px;
+            cursor: pointer;
+            z-index: 10;
+            opacity: 0;
+            transition: 0.2s;
+        }
+        .skin-item:hover .remove-btn { opacity: 1; }
+
+        #loading {
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: black;
+            padding: 20px 40px;
+            border-radius: 15px;
+            border: 1px solid var(--miku-green);
+            z-index: 2000;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loading">กำลังจัดการรูปภาพ...</div>
+
+    <div class="controls">
+        <div class="input-group">
+            <label>จำนวนแถว (Cols)</label>
+            <input type="number" id="col-count" value="8" min="1">
+        </div>
+        
+        <input type="file" id="file-input" multiple accept="image/*" style="display: none;">
+        <button class="btn btn-upload" onclick="document.getElementById('file-input').click()">
+            + เลือกรูปสกิน
+        </button>
+
+        <button class="btn btn-export" onclick="exportImage()">
+            💾 เซฟรูปภาพขายของ
+        </button>
+        
+        <div style="font-size: 0.9rem;">
+            Total: <span id="skin-count" style="color: var(--miku-green); font-weight: bold;">0</span>
+        </div>
+    </div>
+
+    <div id="collage-outer-container">
+        <div id="collage-container"></div>
+    </div>
+
+    <script>
+        const container = document.getElementById('collage-container');
+        const colInput = document.getElementById('col-count');
+        const skinCountSpan = document.getElementById('skin-count');
+        const loading = document.getElementById('loading');
+
+        // ฟังก์ชันปรับ Grid
+        function updateLayout() {
+            container.style.gridTemplateColumns = `repeat(${colInput.value}, 1fr)`;
+        }
+        colInput.addEventListener('input', updateLayout);
+
+        // จัดการไฟล์รูป
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            if (files.length === 0) return;
+
+            loading.style.display = 'block';
+
+            files.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const div = document.createElement('div');
+                    div.className = 'skin-item';
+                    div.innerHTML = `
+                        <button class="remove-btn" onclick="this.parentElement.remove(); updateCounter();">✕</button>
+                        <img src="${event.target.result}">
+                    `;
+                    container.appendChild(div);
+                    updateCounter();
+                };
+                reader.readAsDataURL(file);
+            });
+
+            setTimeout(() => {
+                loading.style.display = 'none';
+                updateLayout();
+            }, 500);
+        });
+
+        function updateCounter() {
+            skinCountSpan.innerText = container.children.length;
+        }
+
+        // ระบบลากสลับตำแหน่ง
+        new Sortable(container, {
+            animation: 200,
+            ghostClass: 'sortable-ghost',
+            dragClass: 'sortable-drag'
+        });
+
+        // ระบบ Export
+        async function exportImage() {
+            if (container.children.length === 0) return alert('ใส่รูปก่อนนะเอย!');
+            
+            loading.innerText = "กำลังสร้างรูปภาพความละเอียดสูง...";
+            loading.style.display = 'block';
+
+            // ซ่อนปุ่มลบก่อนเซฟ
+            const removes = document.querySelectorAll('.remove-btn');
+            removes.forEach(b => b.style.opacity = '0');
+
+            try {
+                const canvas = await html2canvas(container, {
+                    scale: 2, // เพิ่มความชัด 2 เท่า (ปรับเป็น 3 ได้ถ้าอยากได้โคตรชัด)
+                    backgroundColor: '#000000',
+                    useCORS: true,
+                    logging: false
+                });
+
+                const link = document.createElement('a');
+                link.download = `Skins-Catalog-${Date.now()}.png`;
+                link.href = canvas.toDataURL('image/png', 1.0);
+                link.click();
+            } catch (err) {
+                alert('เซฟไม่ได้: ' + err);
+            } finally {
+                removes.forEach(b => b.style.opacity = '');
+                loading.style.display = 'none';
+                loading.innerText = "กำลังจัดการรูปภาพ...";
+            }
+        }
+    </script>
+</body>
+</html>
